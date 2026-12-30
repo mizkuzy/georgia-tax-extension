@@ -10,20 +10,19 @@ export function defaultDate(today = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// Предыдущий месяц, YYYY-MM. Декларация подаётся только за него.
-export const prevMonth = (today = new Date()) => defaultDate(today).slice(0, 7);
-
-// Первый и последний день предыдущего месяца, YYYY-MM-DD.
-export function prevMonthRange(today = new Date()) {
-  const last = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
-  return { min: `${prevMonth(today)}-01`, max: `${prevMonth(today)}-${pad(last)}` };
+// Допустимые даты дохода: с 1 числа предыдущего месяца по сегодня, YYYY-MM-DD.
+export function incomeDateRange(today = new Date()) {
+  return {
+    min: `${defaultDate(today).slice(0, 7)}-01`,
+    max: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
+  };
 }
 
 export function checkIncomeDate(date, today = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Шаг 2 (ввод): дата не указана.\nНа RS ничего не изменено.');
-  const month = prevMonth(today);
-  if (date.slice(0, 7) !== month) {
-    throw new Error(`Шаг 2 (ввод): дата ${date} не из прошлого месяца (${monthName(month)}).\nДекларация подаётся за прошлый месяц, поэтому дата дохода должна быть с ${month}-01 по последний день этого месяца.\nНа RS ничего не изменено.`);
+  const { min, max } = incomeDateRange(today);
+  if (date < min || date > max) {
+    throw new Error(`Шаг 2 (ввод): дата ${date} не подходит.\nДата дохода должна быть с ${min} по ${max}: прошлый месяц или текущий до сегодняшнего дня.\nНа RS ничего не изменено.`);
   }
 }
 

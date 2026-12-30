@@ -1,7 +1,7 @@
 // Запуск: node --test extension/core.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDate, prevMonth, prevMonthRange, checkIncomeDate, parseUsd, pastMonths, monthName, pastIncomes, zeroIncome, makeIncome, emptyYear, addIncome, isYearData, missingMonths, declarationFields, fetchRate } from './core.js';
+import { defaultDate, incomeDateRange, checkIncomeDate, parseUsd, pastMonths, monthName, pastIncomes, zeroIncome, makeIncome, emptyYear, addIncome, isYearData, missingMonths, declarationFields, fetchRate } from './core.js';
 
 test('defaultDate: 22 число предыдущего месяца', () => {
   assert.equal(defaultDate(new Date(2026, 9, 2)), '2026-09-22');
@@ -82,22 +82,22 @@ test('addIncome: записанный месяц не перезаписывае
   assert.equal(y.incomes.length, 2);
 });
 
-test('prevMonth, prevMonthRange', () => {
-  assert.equal(prevMonth(new Date(2026, 9, 2)), '2026-09');
-  assert.equal(prevMonth(new Date(2026, 0, 15)), '2025-12');
-  assert.deepEqual(prevMonthRange(new Date(2026, 9, 2)), { min: '2026-09-01', max: '2026-09-30' });
-  assert.deepEqual(prevMonthRange(new Date(2026, 2, 31)), { min: '2026-02-01', max: '2026-02-28' });
-  assert.deepEqual(prevMonthRange(new Date(2028, 2, 1)), { min: '2028-02-01', max: '2028-02-29' }); // високосный
-  assert.deepEqual(prevMonthRange(new Date(2026, 0, 1)), { min: '2025-12-01', max: '2025-12-31' });
+test('incomeDateRange: с 1 числа прошлого месяца по сегодня', () => {
+  assert.deepEqual(incomeDateRange(new Date(2026, 9, 2)), { min: '2026-09-01', max: '2026-10-02' });
+  assert.deepEqual(incomeDateRange(new Date(2026, 11, 30)), { min: '2026-11-01', max: '2026-12-30' });
+  assert.deepEqual(incomeDateRange(new Date(2026, 2, 31)), { min: '2026-02-01', max: '2026-03-31' });
+  assert.deepEqual(incomeDateRange(new Date(2026, 0, 1)), { min: '2025-12-01', max: '2026-01-01' });
 });
 
-test('checkIncomeDate: только прошлый месяц', () => {
+test('checkIncomeDate: прошлый месяц или текущий до сегодня', () => {
   const today = new Date(2026, 9, 2); // 2 октября 2026
   checkIncomeDate('2026-09-01', today);
   checkIncomeDate('2026-09-30', today);
-  assert.throws(() => checkIncomeDate('2026-08-31', today), /дата 2026-08-31 не из прошлого месяца \(Сентябрь 2026\)/);
-  assert.throws(() => checkIncomeDate('2026-10-01', today), /не из прошлого месяца/);
-  assert.throws(() => checkIncomeDate('2025-09-22', today), /не из прошлого месяца/);
+  checkIncomeDate('2026-10-01', today);
+  checkIncomeDate('2026-10-02', today);
+  assert.throws(() => checkIncomeDate('2026-08-31', today), /дата 2026-08-31 не подходит.*с 2026-09-01 по 2026-10-02/s);
+  assert.throws(() => checkIncomeDate('2026-10-03', today), /не подходит/); // будущая дата
+  assert.throws(() => checkIncomeDate('2025-09-22', today), /не подходит/);
   assert.throws(() => checkIncomeDate('', today), /дата не указана/);
   checkIncomeDate('2025-12-22', new Date(2026, 0, 10)); // в январе — декабрь прошлого года
 });

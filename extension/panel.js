@@ -1,4 +1,4 @@
-import { defaultDate, prevMonthRange, monthName, fetchRate } from './core.js';
+import { defaultDate, incomeDateRange, monthName, fetchRate } from './core.js';
 import { savedFolder, pickFolder, getFolder, readYear, writeYear } from './storage.js';
 import { checkRsTab, openDeclPage, listDeclarations, selectMonth, openForm, fillFields } from './rs.js';
 import { fillDeclaration } from './flow.js';
@@ -121,7 +121,7 @@ async function fill() {
 }
 
 $('date').value = defaultDate();
-Object.assign($('date'), prevMonthRange()); // календарь — только прошлый месяц
+Object.assign($('date'), incomeDateRange()); // календарь — прошлый месяц и текущий до сегодня
 $('pickFolder').onclick = async () => {
   try {
     await pickFolder();

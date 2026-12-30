@@ -103,6 +103,16 @@ test('нет деклараций за месяц: без вопроса соз�
   assert.deepEqual(t.errors(), []);
 });
 
+test('доход текущего месяца: декларация за текущий месяц до его конца', async () => {
+  const file = addIncome(fileWithPast(), makeIncome('2026-09-22', 100, RATE));
+  const t = setup({ file, input: { date: '2026-10-02', usd: '6100,55' } });
+  await fillDeclaration(t.deps);
+  assert.deepEqual(t.errors(), []);
+  assert.deepEqual(t.calls.find((c) => c[0] === 'openForm'), ['openForm', '2026-10', null]);
+  const { field15, field20 } = declarationFields(addIncome(file, makeIncome('2026-10-02', 6100.55, RATE)), '2026-10');
+  assert.deepEqual(t.calls.find((c) => c[0] === 'fillFields'), ['fillFields', field15, field20]);
+});
+
 test('журнал шага 3: курс, расчёт, налог, поля 15 и 20', async () => {
   const t = setup();
   await fillDeclaration(t.deps);
@@ -213,12 +223,12 @@ test('ошибка в таблице: таблица показывается с
   assert.ok(t.names().includes('fillFields'));
 });
 
-test('дата не из прошлого месяца: остановка до курса и до сайта', async () => {
+test('дата вне допустимых: остановка до курса и до сайта', async () => {
   const t = setup({ input: { date: '2026-08-22', usd: '100' } });
   await fillDeclaration(t.deps);
   assert.ok(!t.names().includes('fetchRate'));
   assert.ok(!t.names().includes('openDeclPage'));
-  assert.match(t.errors().join('\n'), /не из прошлого месяца/);
+  assert.match(t.errors().join('\n'), /не подходит/);
 });
 
 test('неверная сумма: остановка до курса и до сайта', async () => {
