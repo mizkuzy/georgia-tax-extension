@@ -1,7 +1,7 @@
 // Запуск: node --test extension/core.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDate, incomeDateRange, checkIncomeDate, parseUsd, pastMonths, monthName, pastIncomes, zeroIncome, makeIncome, emptyYear, addIncome, isYearData, missingMonths, declarationFields, fetchRate } from './core.js';
+import { formatMoney, formatDate, defaultDate, incomeDateRange, checkIncomeDate, parseUsd, pastMonths, monthName, pastIncomes, zeroIncome, makeIncome, emptyYear, addIncome, isYearData, missingMonths, declarationFields, fetchRate } from './core.js';
 
 test('defaultDate: 22 число предыдущего месяца', () => {
   assert.equal(defaultDate(new Date(2026, 9, 2)), '2026-09-22');
@@ -256,4 +256,12 @@ test('fetchRate: ошибки с шагом и датой', async () => {
       return true;
     });
   }
+});
+
+test('formatMoney, formatDate', () => {
+  assert.equal(formatMoney(102566.09), '102\u00a0566.09');
+  assert.equal(formatMoney(1234567), '1\u00a0234\u00a0567.00');
+  assert.equal(formatMoney(181.36), '181.36');
+  assert.equal(formatMoney(0), '0.00');
+  assert.equal(formatDate('2026-12-18'), '18.12.2026');
 });

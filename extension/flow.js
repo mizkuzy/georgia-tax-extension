@@ -1,7 +1,11 @@
 // Сценарий «Заполнить декларацию». Без Chrome и DOM: сайт, файл, NBG и панель передаются в deps.
-// deps: { today, input: { date, usd }, ui: { log, ask, pastTable }, storage: { readYear, writeYear }, fetchRate,
+// deps: { today, input: { date, usd }, ui: { log, block, ask, pastTable }, storage: { readYear, writeYear }, fetchRate,
+//         ui.block — блок вывода { title, rows: [[подпись, значение]], steps: [текст], cls }.
 //         rs: { openDeclPage, listDeclarations, selectMonth, openForm, fillFields } }
-import { checkIncomeDate, parseUsd, monthName, pastIncomes, zeroIncome, makeIncome, addIncome, missingMonths, declarationFields } from './core.js';
+import { incomeDateRange, checkIncomeDate, parseUsd, monthName, pastIncomes, zeroIncome, makeIncome, addIncome, missingMonths, declarationFields, formatMoney, formatDate } from './core.js';
+
+const PAY_URL = 'https://www.rs.ge/ePaymentTabOne-EN';
+const num = (s) => Number(String(s).replace(/[\s,]/g, ''));
 
 // Прошлые месяцы года без записи в файле. Нет доходов — месяцы с 0. Есть — таблица. Возвращает данные года.
 async function askPastIncomes({ ui, storage, fetchRate }, data, missing) {
@@ -10,7 +14,7 @@ async function askPastIncomes({ ui, storage, fetchRate }, data, missing) {
   if (!(await ui.ask(`В файле ${year}.json нет записей за: ${names}. Поле 15 — сумма за весь год.\nБыли доходы в эти месяцы?`))) {
     const next = missing.reduce((d, m) => addIncome(d, zeroIncome(m)), data);
     await storage.writeYear(next);
-    ui.log(`Шаг 2: месяцы ${names} записаны в ${year}.json с суммой 0.`);
+    ui.block({ title: `✓ Месяцы без дохода записаны в ${year}.json`, rows: missing.map((m) => [monthName(m), '0']) });
     return next;
   }
   for (;;) {
@@ -22,16 +26,16 @@ async function askPastIncomes({ ui, storage, fetchRate }, data, missing) {
       for (const { date, usd } of pastIncomes(rows)) {
         if (usd === 0) {
           next = addIncome(next, zeroIncome(date.slice(0, 7)));
-          lines.push(`${monthName(date.slice(0, 7))}: 0`);
+          lines.push([monthName(date.slice(0, 7)), '0']);
           continue;
         }
         const { rate } = await fetchRate(date);
         const income = makeIncome(date, usd, rate);
         next = addIncome(next, income);
-        lines.push(`${date}: ${income.usd} USD × ${rate} = ${income.gel} GEL`);
+        lines.push([formatDate(date), `${formatMoney(income.usd)} USD × ${rate} = ${formatMoney(income.gel)} GEL`]);
       }
       await storage.writeYear(next);
-      ui.log(`Шаг 2: прошлые доходы записаны в ${year}.json:\n${lines.join('\n')}`);
+      ui.block({ title: `✓ Прошлые доходы записаны в ${year}.json`, rows: lines });
       return next;
     } catch (e) {
       ui.log(`${e.message}\nФайл не изменён. Исправьте таблицу и нажмите «Сохранить и продолжить» снова.`, 'err');
@@ -51,36 +55,34 @@ export async function fillDeclaration(deps) {
     const month = date.slice(0, 7);
     const year = Number(date.slice(0, 4));
     let data = await storage.readYear(year);
-    ui.log(`Шаг 2: ${date}, ${usd} USD. В файле ${year}.json доходов: ${data.incomes.length}.`);
     const missing = missingMonths(data, month);
     if (missing.length) data = await askPastIncomes(deps, data, missing);
 
     // Шаг 3. Курс и расчёт
     let income = null;
-    const lines = [];
     if (usd > 0) {
       const { rate } = await fetchRate(date);
       income = makeIncome(date, usd, rate);
       data = addIncome(data, income);
-      lines.push(
-        'Шаг 3: проверка курса.',
-        `Курс NBG на ${date}: 1 USD = ${rate} GEL.`,
-        `${rate} × ${income.usd} = ${income.gel.toFixed(2)} GEL.`,
-        `Налог 1% = ${income.tax_gel.toFixed(2)} GEL.`,
-      );
+      ui.block({
+        title: '✓ Расчёт',
+        rows: [
+          ['Дата дохода', formatDate(date)],
+          ['Сумма', `${formatMoney(income.usd)} USD`],
+          ['Курс NBG', String(rate)],
+          ['Доход', `${formatMoney(income.gel)} GEL`],
+          ['Налог 1%', `${formatMoney(income.tax_gel)} GEL`],
+        ],
+      });
     } else {
       addIncome(data, zeroIncome(month)); // только проверка: записанный доход за месяц — ошибка
-      lines.push('Шаг 3: сумма 0 — месяц без дохода, курс не нужен.');
+      ui.block({ title: `✓ ${monthName(month)}: дохода нет` });
     }
     const { field15, field20 } = declarationFields(data, month);
-    lines.push(`Накопленный доход (поле 15) = ${field15.toFixed(2)}.`, `Доход в этом месяце (поле 20) = ${field20.toFixed(2)}.`);
-    ui.log(lines.join('\n'));
 
     // Шаг 4. Страница деклараций; декларации за месяц — запросом, без кликов
     const tabId = await rs.openDeclPage();
-    ui.log('Шаг 4: открыта страница деклараций RS (English).');
     const rows = await rs.listDeclarations(tabId, month);
-    ui.log(`Шаг 4: деклараций за ${month}: ${rows.length}.`);
 
     // Шаг 5. Существующая декларация или New return. Все вопросы — до первого клика на сайте.
     const sent = rows.find((r) => r.status !== '0');
@@ -93,16 +95,27 @@ export async function fillDeclaration(deps) {
       seq = rows[0].seq;
     }
     await rs.selectMonth(tabId, month);
-    ui.log(`Шаг 5: выбраны Small Business Income Declaration и период ${month}.`);
+    // Окошко RS (alert) останавливает страницу, поэтому подсказка нужна до открытия формы.
+    if (month === incomeDateRange(today).max.slice(0, 7)) {
+      ui.log('RS покажет окошко о будущем периоде. Это предупреждение: нажмите «OK».', 'warn');
+    }
     if (!seq) state = `возможно, создан пустой черновик за ${month}`;
     const { number } = await rs.openForm(tabId, month, seq);
     state = seq ? `открыта сохранённая декларация №${number}, поля не заполнены` : `создан черновик №${number} за ${month}, поля не заполнены`;
-    ui.log(`Шаг 5: ${seq ? 'открыта сохранённая' : 'создана новая'} декларация №${number}.`);
 
     // Шаг 6. Заполнение
     const r = await rs.fillFields(tabId, field15, field20);
     state = `в декларации №${number} заполнены поля 15 и 20, не сохранено`;
-    ui.log(`Шаг 6: поле 15 = ${r.c15}, поле 20 = ${r.c20}. Сайт посчитал: поле 17 = ${r.c17}, налог (поле 26) = ${r.c26}.`);
+    const show = (v) => (Number.isFinite(num(v)) ? formatMoney(num(v)) : 'не найдено');
+    ui.block({
+      title: `✓ Декларация №${number}, ${monthName(month)}`,
+      rows: [
+        ['Поле 15, с начала года', show(r.c15)],
+        ['Поле 20, за месяц', show(r.c20)],
+        ...(num(r.c17) === num(r.c20) ? [] : [['Поле 17, посчитал сайт', show(r.c17)]]),
+        ['Поле 26, налог', show(r.c26)],
+      ],
+    });
 
     // Шаг 7. Запись в файл
     if (income) {
@@ -111,11 +124,11 @@ export async function fillDeclaration(deps) {
       } catch (e) {
         throw new Error(`Шаг 7: доход не записан в файл ${year}.json.\nОшибка: ${e.message}\nЧто сделать: добавьте в файл вручную: ${JSON.stringify(income)}`);
       }
-      ui.log(`Шаг 7: доход записан в ${year}.json.`);
-    } else {
-      ui.log('Шаг 7: месяц без дохода, файл не меняется.');
+      ui.block({ title: `✓ Доход записан в ${year}.json` });
     }
-    ui.log('Готово. Проверьте декларацию и отправьте её сами.', 'ok');
+    const steps = ['Проверить поля 15 и 20.', 'Отправить декларацию.'];
+    if (num(r.c26) !== 0) steps.push(`Оплатить налог на сайте:\n${PAY_URL}`);
+    ui.block({ title: 'Что сделать дальше', steps, cls: 'next' });
   } catch (e) {
     ui.log(state === nothing ? e.message : `${e.message}\n\nНа RS: ${state}.`, 'err');
   }

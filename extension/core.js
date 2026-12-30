@@ -4,6 +4,10 @@ export const TAX_PERCENT = 1;
 
 const pad = (n) => String(n).padStart(2, '0');
 
+// Для вывода: 102566.09 → «102 566.09» (неразрывный пробел), 2026-12-18 → 18.12.2026.
+export const formatMoney = (n) => n.toFixed(2).replace(/\B(?=(\d{3})+\.)/g, '\u00a0');
+export const formatDate = (date) => date.split('-').reverse().join('.');
+
 // 22 число предыдущего месяца, YYYY-MM-DD.
 export function defaultDate(today = new Date()) {
   const d = new Date(today.getFullYear(), today.getMonth() - 1, 22);

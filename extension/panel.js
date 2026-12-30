@@ -26,10 +26,39 @@ function log(text, cls) {
   $('log').append(line);
 }
 
+// Блок вывода: заголовок, строки «подпись — значение», нумерованные шаги.
+function block({ title, rows = [], steps = [], cls }) {
+  const el = document.createElement('div');
+  el.className = `block ${cls ?? ''}`;
+  const head = document.createElement('b');
+  head.textContent = title;
+  el.append(head);
+  if (rows.length) {
+    const table = document.createElement('table');
+    for (const [name, value] of rows) {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = name;
+      tr.insertCell().textContent = value;
+    }
+    el.append(table);
+  }
+  if (steps.length) {
+    const list = document.createElement('ol');
+    for (const step of steps) {
+      const li = document.createElement('li');
+      setText(li, step);
+      list.append(li);
+    }
+    el.append(list);
+  }
+  $('log').append(el);
+}
+
 let pageOk = false;
 let busy = false;
 const updateButtons = () => {
   $('fill').disabled = !pageOk || busy;
+  $('fill').textContent = busy ? 'Заполняю…' : 'Заполнить декларацию';
   $('recheck').disabled = busy;
   $('inputs').hidden = !pageOk;
   $('hint').hidden = !pageOk;
@@ -108,7 +137,7 @@ async function fill() {
     await fillDeclaration({
       today: new Date(),
       input: { date: $('date').value, usd: $('usd').value },
-      ui: { log, ask, pastTable },
+      ui: { log, block, ask, pastTable },
       storage: { readYear: (year) => readYear(dir, year), writeYear: (data) => writeYear(dir, data) },
       fetchRate,
       rs: { openDeclPage, listDeclarations, selectMonth, openForm, fillFields },

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fillDeclaration } from './flow.js';
-import { emptyYear, addIncome, makeIncome, zeroIncome, pastMonths, declarationFields } from './core.js';
+import { emptyYear, addIncome, makeIncome, zeroIncome, pastMonths, declarationFields, formatMoney } from './core.js';
 
 // Действия, которые что-то нажимают на странице RS.
 const CLICKS = ['selectMonth', 'openForm', 'fillFields'];
@@ -20,15 +20,17 @@ function fileWithPast() {
   return y;
 }
 
-function setup({ file = fileWithPast(), input = { date: '2026-09-22', usd: '6100,55' }, decls = [], answers = [], tables = [], fail = {} } = {}) {
+function setup({ file = fileWithPast(), input = { date: '2026-09-22', usd: '6100,55' }, decls = [], answers = [], tables = [], fail = {}, c17 } = {}) {
   const calls = [];
   const logs = [];
+  const blocks = [];
   const writes = [];
   const deps = {
     today: new Date(2026, 9, 3), // 3 октября 2026 — декларация за сентябрь
     input,
     ui: {
       log: (text, cls) => logs.push({ text, cls }),
+      block: (b) => blocks.push(b),
       ask: async (text) => {
         calls.push(['ask', text]);
         return answers.shift();
@@ -69,18 +71,19 @@ function setup({ file = fileWithPast(), input = { date: '2026-09-22', usd: '6100
       },
       openForm: async (tabId, month, seq) => {
         calls.push(['openForm', month, seq]);
+        if (fail.open) throw new Error('Шаг 5: форма не открылась.');
         return { number: seq ?? '77000001' };
       },
       fillFields: async (tabId, f15, f20) => {
         calls.push(['fillFields', f15, f20]);
         if (fail.fill) throw new Error('Шаг 6: в форме не найдено поле 20 (COL_20).');
-        return { c15: f15.toFixed(2), c20: f20.toFixed(2), c17: f20.toFixed(2), c26: '0.00' };
+        return { c15: f15.toFixed(2), c20: f20.toFixed(2), c17: c17 ?? f20.toFixed(2), c26: (f20 / 100).toFixed(2) };
       },
     },
   };
   const names = () => calls.map((c) => c[0]);
   const errors = () => logs.filter((l) => l.cls === 'err').map((l) => l.text);
-  return { deps, calls, names, logs, errors, writes };
+  return { deps, calls, names, logs, blocks, errors, writes };
 }
 
 const SAVED = { seq: '10000001', status: '0', text: 'saved 0 0 10000001' };
@@ -113,34 +116,61 @@ test('доход текущего месяца: декларация за тек
   assert.deepEqual(t.calls.find((c) => c[0] === 'fillFields'), ['fillFields', field15, field20]);
 });
 
-test('журнал шага 3: курс, расчёт, налог, поля 15 и 20', async () => {
+test('вывод: расчёт, декларация, запись в файл, что делать дальше', async () => {
   const t = setup();
   await fillDeclaration(t.deps);
   const { field15, field20 } = expected();
-  const gel = makeIncome('2026-09-22', 6100.55, RATE);
-  const step3 = t.logs.map((l) => l.text).find((s) => s.startsWith('Шаг 3'));
-  assert.equal(
-    step3,
-    [
-      'Шаг 3: проверка курса.',
-      `Курс NBG на 2026-09-22: 1 USD = ${RATE} GEL.`,
-      `${RATE} × 6100.55 = ${gel.gel.toFixed(2)} GEL.`,
-      `Налог 1% = ${gel.tax_gel.toFixed(2)} GEL.`,
-      `Накопленный доход (поле 15) = ${field15.toFixed(2)}.`,
-      `Доход в этом месяце (поле 20) = ${field20.toFixed(2)}.`,
-    ].join('\n'),
-  );
+  const income = makeIncome('2026-09-22', 6100.55, RATE);
+  assert.deepEqual(t.logs, []);
+  assert.deepEqual(t.blocks, [
+    {
+      title: '✓ Расчёт',
+      rows: [
+        ['Дата дохода', '22.09.2026'],
+        ['Сумма', `${formatMoney(6100.55)} USD`],
+        ['Курс NBG', String(RATE)],
+        ['Доход', `${formatMoney(income.gel)} GEL`],
+        ['Налог 1%', `${formatMoney(income.tax_gel)} GEL`],
+      ],
+    },
+    {
+      title: '✓ Декларация №77000001, Сентябрь 2026',
+      rows: [
+        ['Поле 15, с начала года', formatMoney(field15)],
+        ['Поле 20, за месяц', formatMoney(field20)],
+        ['Поле 26, налог', formatMoney(income.tax_gel)],
+      ],
+    },
+    { title: '✓ Доход записан в 2026.json' },
+    {
+      title: 'Что сделать дальше',
+      steps: ['Проверить поля 15 и 20.', 'Отправить декларацию.', 'Оплатить налог на сайте:\nhttps://www.rs.ge/ePaymentTabOne-EN'],
+      cls: 'next',
+    },
+  ]);
 });
 
-test('журнал шага 3 при сумме 0: без курса, поля 15 и 20', async () => {
+test('вывод при сумме 0: без курса и без оплаты налога', async () => {
   const t = setup({ input: { date: '2026-09-22', usd: '0' } });
   await fillDeclaration(t.deps);
-  const { field15 } = expected(fileWithPast(), 0);
-  const step3 = t.logs.map((l) => l.text).find((s) => s.startsWith('Шаг 3'));
-  assert.equal(
-    step3,
-    ['Шаг 3: сумма 0 — месяц без дохода, курс не нужен.', `Накопленный доход (поле 15) = ${field15.toFixed(2)}.`, 'Доход в этом месяце (поле 20) = 0.00.'].join('\n'),
-  );
+  assert.deepEqual(t.blocks[0], { title: '✓ Сентябрь 2026: дохода нет' });
+  assert.deepEqual(t.blocks.at(-1).steps, ['Проверить поля 15 и 20.', 'Отправить декларацию.']);
+});
+
+test('вывод: поле 17 показано, если не равно полю 20', async () => {
+  const t = setup({ c17: '5.00' });
+  await fillDeclaration(t.deps);
+  assert.deepEqual(t.blocks[1].rows[2], ['Поле 17, посчитал сайт', '5.00']);
+});
+
+test('текущий месяц: об окошке RS сказано до открытия формы; прошлый месяц — без этого', async () => {
+  const file = addIncome(fileWithPast(), makeIncome('2026-09-22', 100, RATE));
+  const t = setup({ file, input: { date: '2026-10-02', usd: '100' }, fail: { open: true } });
+  await fillDeclaration(t.deps);
+  assert.match(t.logs[0].text, /окошко о будущем периоде/);
+  const past = setup({ fail: { open: true } });
+  await fillDeclaration(past.deps);
+  assert.doesNotMatch(past.logs.map((l) => l.text).join('\n'), /окошко/);
 });
 
 test('есть сохранённая, ответ «Да»: клики только после ответа, открывается она', async () => {

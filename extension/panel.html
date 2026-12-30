@@ -11,10 +11,16 @@
   button { font: inherit; padding: 6px 12px; margin-top: 8px; cursor: pointer; }
   button:disabled { cursor: default; }
   .muted { color: #666; }
-  #log { white-space: pre-wrap; background: #f4f4f4; padding: 8px; border-radius: 4px; }
-  #log:empty { display: none; }
-  #log .err { color: #b00020; }
-  #log .ok { color: #1b6e20; }
+  #log > div { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f4f4; padding: 8px 10px; border-radius: 4px; margin-bottom: 8px; }
+  #log .err { color: #b00020; background: #fdecee; }
+  #log .warn { background: #fff6d6; }
+  #log .next { background: #e6f4e7; }
+  #log table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  #log td { padding: 2px 0; vertical-align: top; }
+  #log td:first-child { color: #555; padding-right: 12px; }
+  #log td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #log ol { margin: 4px 0 0; padding-left: 20px; }
+  #log li { margin: 4px 0; }
   #past { display: none; background: #fff6d6; padding: 8px; border-radius: 4px; }
   #pastRows { width: 100%; border-collapse: collapse; margin-top: 8px; }
   #pastRows td { padding: 2px 4px 2px 0; }
